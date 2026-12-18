@@ -11,6 +11,7 @@
  */
 
 #include "sec_ts.h"
+#include <linux/proc_fs.h>
 
 struct sec_ts_data *tsp_info;
 
@@ -797,6 +798,7 @@ static void dump_tsp_log(void)
 
 	schedule_delayed_work(p_ghost_check, msecs_to_jiffies(100));
 }
+#endif
 
 static void sec_ts_sponge_dump_flush(struct sec_ts_data *ts, int dump_area)
 {
@@ -859,7 +861,6 @@ static void sec_ts_sponge_dump_flush(struct sec_ts_data *ts, int dump_area)
 	vfree(sec_spg_dat);
 	return;
 }
-#endif
 
 void sec_ts_delay(unsigned int ms)
 {
@@ -2407,12 +2408,12 @@ static int sec_ts_parse_dt(struct i2c_client *client)
 				if (pdata->bringup == 4)
 					pdata->bringup = 3;
 			} else {
-				u32 lcd_id[lcd_id_num];
-
-				of_property_read_u32_array(np, "sec,select_lcdid", lcd_id, lcd_id_num);
-
 				for (ii = 0; ii < lcd_id_num; ii++) {
-					if (lcd_id[ii] == lcdtype) {
+					u32 lcd_id;
+
+					if (of_property_read_u32_index(np, "sec,select_lcdid", ii, &lcd_id))
+						continue;
+					if (lcd_id == lcdtype) {
 						of_property_read_string_index(np, "sec,firmware_name", ii, &pdata->firmware_name);
 						break;
 					}
