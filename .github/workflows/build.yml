@@ -1,6 +1,12 @@
 name: Kernel builder
 
 on:
+  workflow_dispatch:
+    inputs:
+      device:
+        type: choice
+        default: all
+        options: [all, x1q, y2q, z3q, c1q, c2q, r8q]
   workflow_call:
     inputs:
       device:
@@ -19,6 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       build_date: ${{ steps.date.outputs.build_date }}
+      devices: ${{ inputs.device == 'all' && '["x1q","y2q","z3q","c1q","c2q","r8q"]' || format('["{0}"]', inputs.device) }}
     steps:
       - name: Choose a shared build date for both modes
         id: date
@@ -27,7 +34,7 @@ jobs:
         run: echo "build_date=$(date '+%Y%m%d')" >> "$GITHUB_OUTPUT"
 
   build-kernel:
-    name: ${{ inputs.device_name }} (${{ matrix.build_mode }})
+    name: ${{ inputs.device_name || matrix.device }} (${{ matrix.build_mode }})
     needs: prepare
     runs-on: ubuntu-24.04
     permissions:
@@ -35,10 +42,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        device: ${{ fromJSON(needs.prepare.outputs.devices) }}
         build_mode: [stock, ksu]
 
     env:
-      DEVICE: ${{ inputs.device }}
+      DEVICE: ${{ matrix.device }}
       BUILD_MODE: ${{ matrix.build_mode }}
       BUILD_DATE: ${{ needs.prepare.outputs.build_date }}
 
@@ -129,24 +137,30 @@ jobs:
       - name: Upload temporary build bundle
         uses: actions/upload-artifact@v7
         with:
-          name: build-${{ inputs.device }}-${{ matrix.build_mode }}
+          name: build-${{ matrix.device }}-${{ matrix.build_mode }}
           path: bundle/*
           if-no-files-found: error
           compression-level: 0
           overwrite: true
 
   publish:
-    name: Publish ${{ inputs.device_name }} (stock + ksu)
+    name: Publish ${{ inputs.device_name || matrix.device }} (stock + ksu)
     needs: [prepare, build-kernel]
+    # Publish the devices that built even if another one failed.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ${{ fromJSON(needs.prepare.outputs.devices) }}
     env:
-      DEVICE: ${{ inputs.device }}
+      DEVICE: ${{ matrix.device }}
       BUILD_DATE: ${{ needs.prepare.outputs.build_date }}
     steps:
       - name: Download both build bundles
         uses: actions/download-artifact@v8
         with:
-          pattern: build-${{ inputs.device }}-*
+          pattern: build-${{ matrix.device }}-*
           path: bundles
           merge-multiple: true
 
@@ -178,7 +192,7 @@ jobs:
       - name: Upload device artifact containing both kernel ZIPs
         uses: actions/upload-artifact@v7
         with:
-          name: kernel-${{ inputs.device }}
+          name: kernel-${{ matrix.device }}
           path: release/*.zip
           if-no-files-found: error
           compression-level: 0
@@ -199,7 +213,7 @@ jobs:
       - name: Remove superseded ZIPs and temporary build bundles
         uses: actions/github-script@v8
         env:
-          DEVICE: ${{ inputs.device }}
+          DEVICE: ${{ matrix.device }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         with:
           script: |
