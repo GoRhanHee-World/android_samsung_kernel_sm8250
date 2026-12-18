@@ -1,4 +1,4 @@
-name: Build for Galaxy S20 series
+name: Build for Galaxy S20 / Note20 series
 
 on:
   workflow_dispatch:
@@ -20,6 +20,10 @@ jobs:
             device_name: Galaxy S20+
           - device: z3q
             device_name: Galaxy S20 Ultra
+          - device: c1q
+            device_name: Galaxy Note20
+          - device: c2q
+            device_name: Galaxy Note20 Ultra
     uses: ./.github/workflows/build.yml
     with:
       device: ${{ matrix.device }}
