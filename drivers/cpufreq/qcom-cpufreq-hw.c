@@ -521,7 +521,7 @@ static int qcom_cpufreq_hw_read_lut(struct platform_device *pdev,
 				    int domain_index)
 {
 	struct device *dev = &pdev->dev, *cpu_dev;
-	u32 data, src, lval, i, j, core_count, prev_cc, prev_freq, freq, volt;
+	u32 data, src, lval, i, j, core_count, prev_freq, freq, volt;
 	u32 max_cc = 0;
 	unsigned long cpu;
 	int ret, of_len;
@@ -553,8 +553,6 @@ static int qcom_cpufreq_hw_read_lut(struct platform_device *pdev,
 
 	cpu = cpumask_first(&c->related_cpus);
 	cpu_dev = get_cpu_device(cpu);
-
-	prev_cc = 0;
 
 	for (i = 0; i < lut_max_entries; i++) {
 		data = readl_relaxed(c->base + offsets[REG_FREQ_LUT] +
@@ -599,14 +597,13 @@ static int qcom_cpufreq_hw_read_lut(struct platform_device *pdev,
 				c->table[i].flags = CPUFREQ_BOOST_FREQ;
 
 			/*
-			 * Two of the same frequencies with the same core counts means
-			 * end of table.
+			 * Two of the same frequencies means end of table. Ignore
+			 * the core count as it can change dynamically.
 			 */
-			if (i > 0 && prev_freq == freq && prev_cc == core_count)
+			if (i > 0 && prev_freq == freq)
 				break;
 		}
 
-		prev_cc = core_count;
 		prev_freq = freq;
 
 		if (cpu_dev)
