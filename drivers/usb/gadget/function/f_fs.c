@@ -1199,6 +1199,7 @@ ffs_epfile_open(struct inode *inode, struct file *file)
 		return -ENODEV;
 
 	file->private_data = epfile;
+	atomic_inc(&epfile->ffs->epfiles_opened);
 	ffs_data_opened(epfile->ffs);
 	atomic_inc(&epfile->opened);
 
@@ -1351,6 +1352,7 @@ ffs_epfile_release(struct inode *inode, struct file *file)
 	if (atomic_dec_and_test(&epfile->opened))
 		epfile->invalid = false;
 
+	atomic_dec(&epfile->ffs->epfiles_opened);
 	ffs_data_closed(epfile->ffs);
 
 	return 0;
@@ -3559,6 +3561,25 @@ static void ffs_func_disable(struct usb_function *f)
 	ffs_func_set_alt(f, 0, (unsigned)-1);
 }
 
+/* Class requests of the still image class, MTP and PTP use them */
+#define FFS_PTP_REQ_CANCEL		0x64
+#define FFS_PTP_REQ_GET_DEVICE_STATUS	0x67
+
+/*
+ * The system server keeps ep0 of the MTP and PTP instances open from boot on,
+ * but only the MTP app answers requests, and it opens the endpoint files when
+ * it starts. Until then a request would never get its data or status stage.
+ */
+static bool ffs_ptp_req_unanswered(struct ffs_data *ffs,
+				   const struct usb_ctrlrequest *creq)
+{
+	return (creq->bRequestType & (USB_TYPE_MASK | USB_RECIP_MASK)) ==
+			(USB_TYPE_CLASS | USB_RECIP_INTERFACE) &&
+		creq->bRequest >= FFS_PTP_REQ_CANCEL &&
+		creq->bRequest <= FFS_PTP_REQ_GET_DEVICE_STATUS &&
+		!atomic_read(&ffs->epfiles_opened);
+}
+
 static int ffs_func_setup(struct usb_function *f,
 			  const struct usb_ctrlrequest *creq)
 {
@@ -3598,6 +3619,11 @@ static int ffs_func_setup(struct usb_function *f,
 		ret = ffs_func_revmap_intf(func, le16_to_cpu(creq->wIndex));
 		if (unlikely(ret < 0))
 			return ret;
+		if (ffs_ptp_req_unanswered(ffs, creq)) {
+			pr_info("%s: no app for request 0x%02x, stall\n",
+				__func__, creq->bRequest);
+			return -EOPNOTSUPP;
+		}
 		break;
 
 	case USB_RECIP_ENDPOINT:
